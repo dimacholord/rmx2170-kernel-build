@@ -72,6 +72,7 @@ jobs:
 
       - name: Compile Kernel
         run: |
+          set -o pipefail
           cd kernel
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make -j$(nproc --all) O=out \
@@ -81,11 +82,20 @@ jobs:
             LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error" 2>&1 | tee build.log || (grep -i "error:" build.log | tail -n 20 && exit 1)
+            KCFLAGS="-Wno-error" 2>&1 | tee build.log || (grep -i "error:" build.log | tail -n 25 && exit 1)
 
       - name: Package AnyKernel3
         run: |
-          cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
+          ls -la kernel/out/arch/arm64/boot/
+          if [ -f kernel/out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
+          elif [ -f kernel/out/arch/arm64/boot/Image.gz ]; then
+            cp kernel/out/arch/arm64/boot/Image.gz anykernel/
+          else
+            cp kernel/out/arch/arm64/boot/Image anykernel/
+          fi
+          [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel/ || true
+          [ -f kernel/out/arch/arm64/boot/dtb.img ] && cp kernel/out/arch/arm64/boot/dtb.img anykernel/ || true
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
           sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' anykernel/anykernel.sh
           cd anykernel
