@@ -18,11 +18,13 @@ jobs:
 
       - name: Clone Kernel Source & Toolchain
         run: |
-          git clone --depth=1 https://github.com kernel
+          GH="https://github.com"
+          GS="https://googlesource.com"
+          git clone --depth=1 "${GH}/realme-atoll/android_kernel_realme_sm7125.git" kernel
           mkdir -p clang
-          wget -q https://googlesource.com -O clang.tar.gz
+          wget -q "${GS}/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r530567.tar.gz" -O clang.tar.gz
           tar -xzf clang.tar.gz -C clang
-          git clone --depth=1 https://github.com anykernel
+          git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
 
       - name: Configure Kernel (Enable CONNBYTES)
         run: |
