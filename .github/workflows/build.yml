@@ -1,4 +1,4 @@
-name: Build RMX2170 Kernel (Full Tweaks)
+name: Build RMX2170 Kernel (Full Tweaks Fixed)
 
 on:
   workflow_dispatch:
@@ -27,46 +27,48 @@ jobs:
 
       - name: Configure Kernel (Net + Battery + ZRAM + Governors)
         run: |
-          cp kernel_config kernel/.config
+          mkdir -p kernel/out
+          cp kernel_config kernel/out/.config
           cd kernel
           # Обход блокировок и сеть
-          ./scripts/config --enable CONFIG_NETFILTER_XT_MATCH_CONNBYTES
-          ./scripts/config --enable CONFIG_NETFILTER_XT_TARGET_TTL
-          ./scripts/config --enable CONFIG_IP6_NF_TARGET_HL
-          ./scripts/config --enable CONFIG_NETFILTER_XT_MATCH_U32
-          ./scripts/config --enable CONFIG_NETFILTER_XT_MATCH_STRING
-          ./scripts/config --enable CONFIG_NETFILTER_XT_TARGET_TCPMSS
-          ./scripts/config --enable CONFIG_TCP_CONG_BBR
-          ./scripts/config --enable CONFIG_NET_SCH_FQ
-          ./scripts/config --enable CONFIG_NET_SCH_FQ_CODEL
-          ./scripts/config --set-str CONFIG_DEFAULT_TCP_CONG "bbr"
-          ./scripts/config --enable CONFIG_WIREGUARD
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_CONNBYTES
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_TARGET_TTL
+          ./scripts/config --file out/.config --enable CONFIG_IP6_NF_TARGET_HL
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_U32
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_STRING
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_TARGET_TCPMSS
+          ./scripts/config --file out/.config --enable CONFIG_TCP_CONG_BBR
+          ./scripts/config --file out/.config --enable CONFIG_NET_SCH_FQ
+          ./scripts/config --file out/.config --enable CONFIG_NET_SCH_FQ_CODEL
+          ./scripts/config --file out/.config --set-str CONFIG_DEFAULT_TCP_CONG "bbr"
+          ./scripts/config --file out/.config --enable CONFIG_WIREGUARD
           # ZRAM и алгоритмы сжатия
-          ./scripts/config --enable CONFIG_ZRAM
-          ./scripts/config --enable CONFIG_ZRAM_WRITEBACK
-          ./scripts/config --enable CONFIG_CRYPTO_ZSTD
-          ./scripts/config --enable CONFIG_ZSTD_COMPRESS
-          ./scripts/config --enable CONFIG_ZSTD_DECOMPRESS
-          ./scripts/config --enable CONFIG_CRYPTO_LZ4
-          ./scripts/config --enable CONFIG_CRYPTO_LZ4HC
-          ./scripts/config --enable CONFIG_ZRAM_DEF_COMP_ZSTD
-          ./scripts/config --set-str CONFIG_ZRAM_DEF_COMP "zstd"
+          ./scripts/config --file out/.config --enable CONFIG_ZRAM
+          ./scripts/config --file out/.config --enable CONFIG_ZRAM_WRITEBACK
+          ./scripts/config --file out/.config --enable CONFIG_CRYPTO_ZSTD
+          ./scripts/config --file out/.config --enable CONFIG_ZSTD_COMPRESS
+          ./scripts/config --file out/.config --enable CONFIG_ZSTD_DECOMPRESS
+          ./scripts/config --file out/.config --enable CONFIG_CRYPTO_LZ4
+          ./scripts/config --file out/.config --enable CONFIG_CRYPTO_LZ4HC
+          ./scripts/config --file out/.config --enable CONFIG_ZRAM_DEF_COMP_ZSTD
+          ./scripts/config --file out/.config --set-str CONFIG_ZRAM_DEF_COMP "zstd"
           # Говерноры CPU и энергосбережение
-          ./scripts/config --enable CONFIG_WQ_POWER_EFFICIENT_DEFAULT
-          ./scripts/config --enable CONFIG_ENERGY_MODEL
-          ./scripts/config --enable CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
-          ./scripts/config --enable CONFIG_CPU_FREQ_GOV_SCHEDUTIL
-          ./scripts/config --enable CONFIG_CPU_FREQ_GOV_CONSERVATIVE
-          ./scripts/config --enable CONFIG_CPU_FREQ_GOV_ONDEMAND
-          ./scripts/config --enable CONFIG_CPU_FREQ_GOV_POWERSAVE
-          ./scripts/config --enable CONFIG_CPU_FREQ_GOV_PERFORMANCE
-          ./scripts/config --enable CONFIG_CPU_FREQ_GOV_BLU_SCHEDUTIL
-          ./scripts/config --enable CONFIG_CPU_FREQ_GOV_PIXEL_SCHEDUTIL
+          ./scripts/config --file out/.config --enable CONFIG_WQ_POWER_EFFICIENT_DEFAULT
+          ./scripts/config --file out/.config --enable CONFIG_ENERGY_MODEL
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_SCHEDUTIL
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_CONSERVATIVE
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_ONDEMAND
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_POWERSAVE
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_PERFORMANCE
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_BLU_SCHEDUTIL
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_PIXEL_SCHEDUTIL
           # Очистка отладки и подписи модулей
-          ./scripts/config --disable CONFIG_FTRACE
-          ./scripts/config --disable CONFIG_KPROBES
-          ./scripts/config --disable CONFIG_MODULE_SIG_FORCE
-          make O=out ARCH=arm64 olddefconfig
+          ./scripts/config --file out/.config --disable CONFIG_FTRACE
+          ./scripts/config --file out/.config --disable CONFIG_KPROBES
+          ./scripts/config --file out/.config --disable CONFIG_MODULE_SIG_FORCE
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
       - name: Compile Kernel
         run: |
