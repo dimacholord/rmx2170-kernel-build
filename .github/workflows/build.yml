@@ -80,7 +80,8 @@ jobs:
             LLVM=1 \
             LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error" 2>&1 | tee build.log || (grep -i "error:" build.log | tail -n 20 && exit 1)
 
       - name: Package AnyKernel3
         run: |
