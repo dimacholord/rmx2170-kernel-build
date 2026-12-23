@@ -1,1 +1,59 @@
+name: Build RMX2170 Kernel with Connbytes
 
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip wget cpio device-tree-compiler
+
+      - name: Clone Kernel Source & Toolchain
+        run: |
+          git clone --depth=1 https://github.com kernel
+          mkdir -p clang
+          wget -q https://googlesource.com -O clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          git clone --depth=1 https://github.com anykernel
+
+      - name: Configure Kernel (Enable CONNBYTES)
+        run: |
+          cp kernel_config kernel/.config
+          cd kernel
+          ./scripts/config --enable CONFIG_NETFILTER_XT_MATCH_CONNBYTES
+          ./scripts/config --disable CONFIG_MODULE_SIG_FORCE
+          make O=out ARCH=arm64 olddefconfig
+
+      - name: Compile Kernel
+        run: |
+          cd kernel
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j$(nproc --all) O=out \
+            ARCH=arm64 \
+            CC=clang \
+            LLVM=1 \
+            LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Package AnyKernel3
+        run: |
+          cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
+          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' anykernel/anykernel.sh
+          cd anykernel
+          zip -r9 ../RMX2170-Kernel-Connbytes.zip * -x .git README.md *placeholder
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RMX2170-Kernel-Connbytes
+          path: RMX2170-Kernel-Connbytes.zip
