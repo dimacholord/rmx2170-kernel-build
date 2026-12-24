@@ -1,0 +1,182 @@
+name: Build RMX2170 Kernel (Next-Gen + Anti-Wakelock + USB)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libelf-dev python3 zip wget cpio device-tree-compiler
+
+      - name: Clone Kernel Source & Toolchain
+        run: |
+          GH="https://github.com"
+          git clone --depth=1 "${GH}/realme-atoll/android_kernel_realme_sm7125.git" kernel
+          mkdir -p clang
+          wget -q "${GH}/ZyCromerZ/Clang/releases/download/19.0.0git-20240429-release/Clang-19.0.0git-20240429.tar.gz" -O clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
+
+      - name: Patch Conntrack Netlink Wakelock in Source
+        run: |
+          cd kernel
+          if [ -f net/netfilter/nf_conntrack_acct.c ]; then
+            sed -i 's/nf_conntrack_set_acct(struct net \*net, bool enable)/nf_conntrack_set_acct(struct net *net, bool enable) { net->ct.sysctl_acct = 0; return; } static void __unused_acct(struct net *net, bool enable)/g' net/netfilter/nf_conntrack_acct.c
+            sed -i 's/\.mode\s*=\s*0644/\.mode = 0444/g' net/netfilter/nf_conntrack_acct.c
+          fi
+          if [ -f net/netfilter/nf_conntrack_ecache.c ]; then
+            sed -i 's/net->ct.sysctl_events = 1;/net->ct.sysctl_events = 0;/g' net/netfilter/nf_conntrack_ecache.c
+            sed -i 's/\.mode\s*=\s*0644/\.mode = 0444/g' net/netfilter/nf_conntrack_ecache.c
+          fi
+
+      - name: Configure Kernel (All Tweaks & Modern Backports)
+        run: |
+          mkdir -p kernel/out
+          cp kernel_config kernel/out/.config
+          cd kernel
+          # 0. Защита от ночного NETLINK wakelock
+          ./scripts/config --file out/.config --disable CONFIG_NF_CONNTRACK_EVENTS
+          ./scripts/config --file out/.config --disable CONFIG_NF_CONNTRACK_ACCT
+          # 1. Обход блокировок (DPI) и Netfilter (connbytes остаётся активным!)
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_CONNBYTES
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_TARGET_HL
+          ./scripts/config --file out/.config --enable CONFIG_IP6_NF_TARGET_HL
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_U32
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_STRING
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_TARGET_TCPMSS
+          ./scripts/config --file out/.config --enable CONFIG_WIREGUARD
+          # 2. Современный сетевой стек (BBR / BBR2 / BBR3 + CAKE + FQ)
+          ./scripts/config --file out/.config --enable CONFIG_TCP_CONG_BBR
+          ./scripts/config --file out/.config --enable CONFIG_TCP_CONG_BBR2
+          ./scripts/config --file out/.config --enable CONFIG_TCP_CONG_BBR3
+          ./scripts/config --file out/.config --enable CONFIG_NET_SCH_CAKE
+          ./scripts/config --file out/.config --enable CONFIG_NET_SCH_FQ
+          ./scripts/config --file out/.config --enable CONFIG_NET_SCH_FQ_CODEL
+          ./scripts/config --file out/.config --set-str CONFIG_DEFAULT_TCP_CONG "bbr"
+          # 3. Современная память (MGLRU + PSI + ZRAM Zstd/LZ4)
+          ./scripts/config --file out/.config --enable CONFIG_LRU_GEN
+          ./scripts/config --file out/.config --enable CONFIG_LRU_GEN_ENABLED
+          ./scripts/config --file out/.config --enable CONFIG_PSI
+          ./scripts/config --file out/.config --enable CONFIG_ZRAM
+          ./scripts/config --file out/.config --enable CONFIG_ZRAM_WRITEBACK
+          ./scripts/config --file out/.config --enable CONFIG_CRYPTO_ZSTD
+          ./scripts/config --file out/.config --enable CONFIG_ZSTD_COMPRESS
+          ./scripts/config --file out/.config --enable CONFIG_ZSTD_DECOMPRESS
+          ./scripts/config --file out/.config --enable CONFIG_CRYPTO_LZ4
+          ./scripts/config --file out/.config --disable CONFIG_CRYPTO_LZ4HC
+          ./scripts/config --file out/.config --enable CONFIG_ZRAM_DEF_COMP_ZSTD
+          ./scripts/config --file out/.config --set-str CONFIG_ZRAM_DEF_COMP "zstd"
+          # 4. Аппаратное шифрование UFS и криптография NEON
+          ./scripts/config --file out/.config --enable CONFIG_BLK_INLINE_ENCRYPTION
+          ./scripts/config --file out/.config --enable CONFIG_SCSI_UFS_CRYPTO
+          ./scripts/config --file out/.config --enable CONFIG_CRYPTO_CHACHA20_NEON
+          ./scripts/config --file out/.config --enable CONFIG_CRYPTO_POLY1305_NEON
+          # 5. Говерноры CPU, I/O, таймеры и энергосбережение
+          ./scripts/config --file out/.config --enable CONFIG_WQ_POWER_EFFICIENT_DEFAULT
+          ./scripts/config --file out/.config --enable CONFIG_ENERGY_MODEL
+          ./scripts/config --file out/.config --enable CONFIG_NO_HZ_IDLE
+          ./scripts/config --file out/.config --enable CONFIG_PREEMPT
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_SCHEDUTIL
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_CONSERVATIVE
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_ONDEMAND
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_POWERSAVE
+          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_PERFORMANCE
+          ./scripts/config --file out/.config --enable CONFIG_MQ_IOSCHED_DEADLINE
+          ./scripts/config --file out/.config --enable CONFIG_IOSCHED_BFQ
+          # 6. Оптимизация компилятора (ThinLTO) и очистка фоновой отладки
+          ./scripts/config --file out/.config --enable CONFIG_LTO_CLANG
+          ./scripts/config --file out/.config --enable CONFIG_THINLTO
+          ./scripts/config --file out/.config --disable CONFIG_SLUB_DEBUG
+          ./scripts/config --file out/.config --disable CONFIG_KSM
+          ./scripts/config --file out/.config --disable CONFIG_AUDIT
+          ./scripts/config --file out/.config --disable CONFIG_AUDITSYSCALL
+          ./scripts/config --file out/.config --disable CONFIG_FTRACE
+          ./scripts/config --file out/.config --disable CONFIG_KPROBES
+          ./scripts/config --file out/.config --disable CONFIG_MODULE_SIG_FORCE
+          # 7. Расширенные возможности USB (NCM Tethering, HID, DriveDroid, USB-LAN)
+          ./scripts/config --file out/.config --enable CONFIG_USB_CONFIGFS_NCM
+          ./scripts/config --file out/.config --enable CONFIG_USB_CONFIGFS_ECM
+          ./scripts/config --file out/.config --enable CONFIG_USB_CONFIGFS_EEM
+          ./scripts/config --file out/.config --enable CONFIG_USB_CONFIGFS_F_HID
+          ./scripts/config --file out/.config --enable CONFIG_USB_CONFIGFS_MASS_STORAGE
+          ./scripts/config --file out/.config --enable CONFIG_USB_CONFIGFS_F_FS
+          ./scripts/config --file out/.config --enable CONFIG_USB_NET_DRIVERS
+          ./scripts/config --file out/.config --enable CONFIG_USB_USBNET
+          ./scripts/config --file out/.config --enable CONFIG_USB_RTL8152
+          ./scripts/config --file out/.config --enable CONFIG_USB_NET_AX88179_178A
+          ./scripts/config --file out/.config --enable CONFIG_JOYSTICK_XPAD
+          ./scripts/config --file out/.config --enable CONFIG_HID_SONY
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
+
+      - name: Compile Kernel
+        run: |
+          set -o pipefail
+          cd kernel
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j$(nproc --all) O=out \
+            ARCH=arm64 \
+            CC=clang \
+            LLVM=1 \
+            LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error -march=armv8.2-a+crypto+fp16+dotprod -O2" 2>&1 | tee build.log || (grep -i "error:" build.log | tail -n 25 && exit 1)
+
+      - name: Package AnyKernel3
+        run: |
+          if [ -f kernel/out/arch/arm64/boot/Image.gz-dtb ]; then
+            cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
+          elif [ -f kernel/out/arch/arm64/boot/Image.gz ]; then
+            cp kernel/out/arch/arm64/boot/Image.gz anykernel/
+          else
+            cp kernel/out/arch/arm64/boot/Image anykernel/
+          fi
+          [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel/ || true
+          [ -f kernel/out/arch/arm64/boot/dtb.img ] && cp kernel/out/arch/arm64/boot/dtb.img anykernel/ || true
+
+          cat << 'EOF' > anykernel/anykernel.sh
+          ## AnyKernel3 Ramdisk Mod Script
+          properties() { '
+          kernel.string=RMX2170 NextGen Anti-Wakelock USB Kernel
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=RMX2170
+          '; }
+
+          boot_attributes() {
+          set_perm_recursive 0 0 755 644 $RAMDISK/*;
+          set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
+          }
+
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+          EOF
+
+          cd anykernel
+          zip -r9 ../RMX2170-Kernel-NextGen.zip * -x .git README.md *placeholder
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RMX2170-Kernel-NextGen
+          path: RMX2170-Kernel-NextGen.zip
