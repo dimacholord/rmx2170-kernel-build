@@ -1,4 +1,4 @@
-name: Build RMX2170 Kernel (Ultimate Turbo + Full Tweaks)
+name: Build RMX2170 Kernel (Ultimate Final)
 
 on:
   workflow_dispatch:
@@ -25,14 +25,14 @@ jobs:
           tar -xzf clang.tar.gz -C clang
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
 
-      - name: Configure Kernel (Ultimate Performance + Net + Battery + ZRAM)
+      - name: Configure Kernel
         run: |
           mkdir -p kernel/out
           cp kernel_config kernel/out/.config
           cd kernel
           # Обход блокировок и сеть
           ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_CONNBYTES
-          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_TARGET_TTL
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_TARGET_HL
           ./scripts/config --file out/.config --enable CONFIG_IP6_NF_TARGET_HL
           ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_U32
           ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_STRING
@@ -42,7 +42,7 @@ jobs:
           ./scripts/config --file out/.config --enable CONFIG_NET_SCH_FQ_CODEL
           ./scripts/config --file out/.config --set-str CONFIG_DEFAULT_TCP_CONG "bbr"
           ./scripts/config --file out/.config --enable CONFIG_WIREGUARD
-          # ZRAM и алгоритмы сжатия (без сломанного LZ4HC)
+          # ZRAM и алгоритмы сжатия
           ./scripts/config --file out/.config --enable CONFIG_ZRAM
           ./scripts/config --file out/.config --enable CONFIG_ZRAM_WRITEBACK
           ./scripts/config --file out/.config --enable CONFIG_CRYPTO_ZSTD
@@ -52,7 +52,7 @@ jobs:
           ./scripts/config --file out/.config --disable CONFIG_CRYPTO_LZ4HC
           ./scripts/config --file out/.config --enable CONFIG_ZRAM_DEF_COMP_ZSTD
           ./scripts/config --file out/.config --set-str CONFIG_ZRAM_DEF_COMP "zstd"
-          # Говерноры CPU и энергосбережение
+          # Говерноры CPU, I/O и энергосбережение
           ./scripts/config --file out/.config --enable CONFIG_WQ_POWER_EFFICIENT_DEFAULT
           ./scripts/config --file out/.config --enable CONFIG_ENERGY_MODEL
           ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL
@@ -61,19 +61,14 @@ jobs:
           ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_ONDEMAND
           ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_POWERSAVE
           ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_PERFORMANCE
-          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_BLU_SCHEDUTIL
-          ./scripts/config --file out/.config --enable CONFIG_CPU_FREQ_GOV_PIXEL_SCHEDUTIL
-          # Ускорение работы системы, памяти и UFS
           ./scripts/config --file out/.config --enable CONFIG_MQ_IOSCHED_DEADLINE
           ./scripts/config --file out/.config --enable CONFIG_IOSCHED_BFQ
-          ./scripts/config --file out/.config --enable CONFIG_LRU_GEN
-          ./scripts/config --file out/.config --enable CONFIG_LRU_GEN_ENABLED
+          # Ускорение компиляции и очистка отладки
           ./scripts/config --file out/.config --enable CONFIG_LTO_CLANG
           ./scripts/config --file out/.config --enable CONFIG_THINLTO
           ./scripts/config --file out/.config --disable CONFIG_KSM
           ./scripts/config --file out/.config --disable CONFIG_AUDIT
           ./scripts/config --file out/.config --disable CONFIG_AUDITSYSCALL
-          # Очистка отладки и подписи модулей
           ./scripts/config --file out/.config --disable CONFIG_FTRACE
           ./scripts/config --file out/.config --disable CONFIG_KPROBES
           ./scripts/config --file out/.config --disable CONFIG_MODULE_SIG_FORCE
@@ -96,7 +91,6 @@ jobs:
 
       - name: Package AnyKernel3
         run: |
-          ls -la kernel/out/arch/arm64/boot/
           if [ -f kernel/out/arch/arm64/boot/Image.gz-dtb ]; then
             cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
           elif [ -f kernel/out/arch/arm64/boot/Image.gz ]; then
@@ -106,8 +100,35 @@ jobs:
           fi
           [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel/ || true
           [ -f kernel/out/arch/arm64/boot/dtb.img ] && cp kernel/out/arch/arm64/boot/dtb.img anykernel/ || true
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel/anykernel.sh
-          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' anykernel/anykernel.sh
+
+          cat << 'EOF' > anykernel/anykernel.sh
+          ## AnyKernel3 Ramdisk Mod Script
+          properties() { '
+          kernel.string=RMX2170 Ultimate Kernel
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=RMX2170
+          '; }
+
+          boot_attributes() {
+          set_perm_recursive 0 0 755 644 $RAMDISK/*;
+          set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
+          }
+
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+          EOF
+
           cd anykernel
           zip -r9 ../RMX2170-Kernel-Ultimate.zip * -x .git README.md *placeholder
 
