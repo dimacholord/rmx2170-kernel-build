@@ -1,4 +1,4 @@
-name: Build RMX2170 Kernel (Next-Gen + Anti-Wakelock + USB)
+name: Build RMX2170 Kernel (Next-Gen + USB + Dynamic Conntrack)
 
 on:
   workflow_dispatch:
@@ -25,27 +25,14 @@ jobs:
           tar -xzf clang.tar.gz -C clang
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
 
-      - name: Patch Conntrack Netlink Wakelock in Source
-        run: |
-          cd kernel
-          if [ -f net/netfilter/nf_conntrack_acct.c ]; then
-            sed -i 's/nf_conntrack_set_acct(struct net \*net, bool enable)/nf_conntrack_set_acct(struct net *net, bool enable) { net->ct.sysctl_acct = 0; return; } static void __unused_acct(struct net *net, bool enable)/g' net/netfilter/nf_conntrack_acct.c
-            sed -i 's/\.mode\s*=\s*0644/\.mode = 0444/g' net/netfilter/nf_conntrack_acct.c
-          fi
-          if [ -f net/netfilter/nf_conntrack_ecache.c ]; then
-            sed -i 's/net->ct.sysctl_events = 1;/net->ct.sysctl_events = 0;/g' net/netfilter/nf_conntrack_ecache.c
-            sed -i 's/\.mode\s*=\s*0644/\.mode = 0444/g' net/netfilter/nf_conntrack_ecache.c
-          fi
-
-      - name: Configure Kernel (All Tweaks & Modern Backports)
+      - name: Configure Kernel (All Tweaks, USB & Modern Backports)
         run: |
           mkdir -p kernel/out
           cp kernel_config kernel/out/.config
           cd kernel
-          # 0. Защита от ночного NETLINK wakelock
-          ./scripts/config --file out/.config --disable CONFIG_NF_CONNTRACK_EVENTS
-          ./scripts/config --file out/.config --disable CONFIG_NF_CONNTRACK_ACCT
-          # 1. Обход блокировок (DPI) и Netfilter (connbytes остаётся активным!)
+          # 1. Обход блокировок (DPI) и Netfilter (conntrack events/acct включены по умолчанию = 1)
+          ./scripts/config --file out/.config --enable CONFIG_NF_CONNTRACK_EVENTS
+          ./scripts/config --file out/.config --enable CONFIG_NF_CONNTRACK_ACCT
           ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_CONNBYTES
           ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_TARGET_HL
           ./scripts/config --file out/.config --enable CONFIG_IP6_NF_TARGET_HL
@@ -147,7 +134,7 @@ jobs:
           cat << 'EOF' > anykernel/anykernel.sh
           ## AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=RMX2170 NextGen Anti-Wakelock USB Kernel
+          kernel.string=RMX2170 NextGen USB Kernel
           do.devicecheck=0
           do.modules=0
           do.systemless=1
