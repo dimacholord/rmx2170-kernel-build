@@ -102,6 +102,14 @@ jobs:
           ./scripts/config --file out/.config --enable CONFIG_USB_NET_AX88179_178A
           ./scripts/config --file out/.config --enable CONFIG_JOYSTICK_XPAD
           ./scripts/config --file out/.config --enable CONFIG_HID_SONY
+          # 8. Улучшения специально под Evolution X 12.5
+          ./scripts/config --file out/.config --enable CONFIG_ZRAM_DEDUP
+          ./scripts/config --file out/.config --enable CONFIG_NETFILTER_XT_MATCH_TCPMSS
+          ./scripts/config --file out/.config --enable CONFIG_USB_CONFIGFS_RNDIS
+          ./scripts/config --file out/.config --disable CONFIG_INTEGRITY_AUDIT
+          ./scripts/config --file out/.config --disable CONFIG_AUDIT
+          ./scripts/config --file out/.config --disable CONFIG_KFENCE
+          ./scripts/config --file out/.config --disable CONFIG_SCHED_DEBUG
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
