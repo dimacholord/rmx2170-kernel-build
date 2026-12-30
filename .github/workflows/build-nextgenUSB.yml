@@ -1,4 +1,5 @@
-name: Build RMX2170 Kernel (Next-Gen + USB + Dynamic Conntrack) V2 Evolution X 12.5
+yaml
+name: Build RMX2170 Kernel (Next-Gen + USB + GPU + Dynamic Conntrack)
 
 on:
   workflow_dispatch:
@@ -25,7 +26,7 @@ jobs:
           tar -xzf clang.tar.gz -C clang
           git clone --depth=1 "${GH}/osm0sis/AnyKernel3.git" anykernel
 
-      - name: Configure Kernel (All Tweaks, USB & Modern Backports)
+      - name: Configure Kernel (All Tweaks, USB, GPU & Modern Backports)
         run: |
           mkdir -p kernel/out
           cp kernel_config kernel/out/.config
@@ -110,6 +111,11 @@ jobs:
           ./scripts/config --file out/.config --disable CONFIG_AUDIT
           ./scripts/config --file out/.config --disable CONFIG_KFENCE
           ./scripts/config --file out/.config --disable CONFIG_SCHED_DEBUG
+          # 9. Ускорение GPU (Adreno 618), Vulkan (KGSL/ION) и отключение логов дисплея
+          ./scripts/config --file out/.config --disable CONFIG_DRM_MSM_REGISTER_LOGGING
+          ./scripts/config --file out/.config --disable CONFIG_DRM_SDE_EVTLOG_DEBUG
+          ./scripts/config --file out/.config --disable CONFIG_MSM_SDE_ROTATOR_EVTLOG_DEBUG
+          ./scripts/config --file out/.config --set-val CONFIG_DEVFREQ_INPUT_BOOST_DURATION_MS 100
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 olddefconfig
 
@@ -142,7 +148,7 @@ jobs:
           cat << 'EOF' > anykernel/anykernel.sh
           ## AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=RMX2170 NextGen USB Kernel
+          kernel.string=RMX2170 NextGen USB GPU Kernel
           do.devicecheck=0
           do.modules=0
           do.systemless=1
