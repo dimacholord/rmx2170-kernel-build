@@ -1,4 +1,3 @@
-yaml
 name: Build RMX2170 Kernel (Next-Gen + USB + GPU + Dynamic Conntrack)
 
 on:
