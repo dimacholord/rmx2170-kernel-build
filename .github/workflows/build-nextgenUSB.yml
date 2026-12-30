@@ -1,4 +1,4 @@
-name: Build RMX2170 Kernel (Next-Gen + USB + Dynamic Conntrack)
+name: Build RMX2170 Kernel (Next-Gen + USB + Dynamic Conntrack) V2 Evolution X 12.5
 
 on:
   workflow_dispatch:
